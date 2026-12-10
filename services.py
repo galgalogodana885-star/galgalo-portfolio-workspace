@@ -1,6 +1,9 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from sqlalchemy import case
+
+
 from models import Task as TaskModel
 from models import User as UserModel
 from models import WorkspaceEntry
@@ -64,22 +67,96 @@ def get_user(db: Session, user_id: int):
     return db.query(UserModel).filter(UserModel.id == user_id).first()
 
 
-def get_user_tasks(db: Session, user_id: int):
+def get_user_tasks(
+    db: Session,
+    user_id: int,
+    page: int = 1,
+    limit: int = 10,
+    completed: bool | None = None,
+    priority: str | None = None,
+    search: str | None = None,
+    sort_by: str = "id",
+    order: str = "asc",
+):
     user = db.query(UserModel).filter(UserModel.id == user_id).first()
-
     if user is None:
         return None
 
-    return user.tasks
+    query = db.query(TaskModel).filter(TaskModel.user_id == user_id)
+
+    # Filtering
+    if completed is not None:
+        query = query.filter(TaskModel.completed == completed)
+
+    if priority is not None:
+        query = query.filter(TaskModel.priority == priority)
+
+    if search:
+        query = query.filter(TaskModel.title.ilike(f"%{search}%"))
+
+    total = query.count()
+
+    # Sorting
+    sort_columns = {
+        "id": TaskModel.id,
+        "title": TaskModel.title,
+        "due_date": TaskModel.due_date,
+    }
+
+    if sort_by == "priority":
+        priority_order = case(
+            (TaskModel.priority == "high", 1),
+            (TaskModel.priority == "medium", 2),
+            (TaskModel.priority == "low", 3),
+            else_=4,
+        )
+        sort_column = priority_order
+    else:
+        sort_column = sort_columns[sort_by]
+
+    if sort_by == "due_date":
+        sort_column = (
+            sort_column.asc().nullslast()
+            if order == "asc"
+            else sort_column.desc().nullslast()
+        )
+    else:
+        sort_column = (
+            sort_column.asc()
+            if order == "asc"
+            else sort_column.desc()
+        )
+
+    items = (
+        query
+        .order_by(sort_column, TaskModel.id.asc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+
+    pages = (total + limit - 1) // limit
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": pages,
+    }
 
 
 def get_user_task(db: Session, user_id: int, task_id: int):
-    return (
+    task = (
         db.query(TaskModel)
-        .filter(TaskModel.id == task_id, TaskModel.user_id == user_id)
+        .filter(
+            TaskModel.id == task_id,
+            TaskModel.user_id == user_id,
+        )
         .first()
     )
 
+    return task
 
 def update_user_task(db: Session, user_id: int, task_id: int, task: TaskUpdate):
     existing_task = (

@@ -5,6 +5,7 @@ description = "FastAPI task management API for the portfolio app"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic==1.20.1",
     "annotated-doc==0.0.5",
     "annotated-types==0.8.0",
     "anyio==4.15.1",
@@ -56,3 +57,18 @@ dev = [
 
 [tool.ruff.lint]
 ignore = ["B008"]
+
+[tool.setuptools]
+py-modules = [
+    "auth",
+    "config",
+    "database",
+    "main",
+    "models",
+    "schemas",
+    "security",
+    "services",
+]
+
+[tool.setuptools.packages.find]
+exclude = ["frontend*", "migrations*", "tests*"]

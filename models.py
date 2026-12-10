@@ -31,6 +31,7 @@ class Task(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str]
+    description: Mapped[str | None] = mapped_column(nullable=True)
     completed: Mapped[bool] = mapped_column(default=False)
     due_date: Mapped[date | None] = mapped_column(nullable=True)
     priority: Mapped[str] = mapped_column(String(6), default="medium")

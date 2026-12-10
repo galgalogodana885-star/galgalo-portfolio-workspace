@@ -8,3 +8,12 @@ build/
 __pycache__/
 *.py[cod]
 .vercel
+
+# Generated files
+*.egg-info/
+.ruff_cache/
+.coverage
+.env.production.local
+
+# Local environment files
+.env*.local

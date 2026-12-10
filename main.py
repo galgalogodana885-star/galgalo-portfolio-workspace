@@ -11,15 +11,20 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from typing import Literal
 
 from auth import create_access_token, decode_access_token
 from database import get_db
 from models import User, WorkspaceEntry
 from schemas import (
     TaskCreate,
+    TaskPaginationResponse,
     TaskPatch,
+    TaskPriority,
     TaskResponse,
     TaskUpdate,
     Token,
@@ -341,24 +346,56 @@ def delete_workspace_image(
     return {"message": "Gallery image deleted"}
 
 
+
 @app.post(
-    "/users/me/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED
+    "/users/me/tasks",
+    response_model=TaskResponse,
+    status_code=status.HTTP_201_CREATED,
 )
 def create_my_task(
     task: TaskCreate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    new_task = create_task(db, task, current_user.id)
-
-    return new_task
+    return create_task(db, task, current_user.id)
 
 
-@app.get("/users/me/tasks", response_model=list[TaskResponse])
+
+
+@app.get(
+    "/users/me/tasks",
+    response_model=TaskPaginationResponse,
+)
 def get_my_tasks(
-    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=10, ge=1, le=100),
+    completed: bool | None = Query(default=None),
+    priority: TaskPriority | None = Query(default=None),
+    search: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=100,
+    ),
+    sort_by: Literal["id", "title", "priority", "due_date"] = Query(
+        default="id"
+    ),
+    order: Literal["asc", "desc"] = Query(default="asc"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    return get_user_tasks(db, current_user.id)
+    return get_user_tasks(
+        db=db,
+        user_id=current_user.id,
+        page=page,
+        limit=limit,
+        completed=completed,
+        priority=priority,
+        search=search.strip() if search and search.strip() else None,
+        sort_by=sort_by,
+        order=order,
+    )
+
+
 
 
 @app.get("/users/me/tasks/{task_id}", response_model=TaskResponse)

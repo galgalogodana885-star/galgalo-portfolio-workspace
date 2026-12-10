@@ -80,6 +80,13 @@ class TaskResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class TaskPaginationResponse(BaseModel):
+    items: list[TaskResponse]
+    total: int
+    page: int
+    limit: int
+    pages: int
+
 
 class WorkspaceEntryCreate(BaseModel):
     section: WorkspaceSection

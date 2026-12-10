@@ -3,6 +3,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from config import settings
@@ -10,14 +11,26 @@ from database import get_db
 from main import app
 from models import Base, Task, User, WorkspaceEntry
 
-# Test database
-TEST_DATABASE_URL = settings.database_url
-if TEST_DATABASE_URL.endswith("/taskdb"):
-    TEST_DATABASE_URL = TEST_DATABASE_URL.replace("/taskdb", "/taskdb_test")
+# Test database configuration
+database_url = make_url(settings.database_url)
+
+# Safety check: make sure the original database is taskdb
+if database_url.database != "taskdb":
+    raise RuntimeError(
+        f"Expected development database 'taskdb', "
+        f"but got {database_url.database!r}"
+    )
+
+# Use a separate database for testing
+TEST_DATABASE_URL = database_url.set(database="taskdb_test")
 
 test_engine = create_engine(TEST_DATABASE_URL)
 
-TestingSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
+TestingSessionLocal = sessionmaker(
+    bind=test_engine,
+    autoflush=False,
+    autocommit=False
+)
 
 
 # Create tables in the test database
@@ -39,13 +52,19 @@ app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
 
 
-# Start every test run with a clean test database
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_database():
+
+    # Extra safety check before deleting test tables
+    if test_engine.url.database != "taskdb_test":
+        raise RuntimeError("Refusing to modify a non-test database!")
+
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)
 
     yield
+
+    test_engine.dispose()
 
 
 # Create a temporary user for tests
@@ -524,16 +543,245 @@ def test_get_tasks(user):
     )
 
     response = client.get(
-        "/users/me/tasks", headers={"Authorization": f"Bearer {token}"}
+        "/users/me/tasks",
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
 
     data = response.json()
 
-    assert len(data) == 1
-    assert data[0]["title"] == "Task 1"
+    assert len(data["items"]) == 1
+    assert data["items"][0]["title"] == "Task 1"
 
+    assert data["total"] == 1
+    assert data["page"] == 1
+    assert data["limit"] == 10
+    assert data["pages"] == 1
+
+
+def test_get_tasks_pagination(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Create 12 tasks
+    for i in range(1, 13):
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={"title": f"Task {i}"},
+        )
+
+    # Retrieve first page
+    response = client.get(
+        "/users/me/tasks?page=1&limit=10",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["items"]) == 10
+    assert data["total"] == 12
+    assert data["page"] == 1
+    assert data["limit"] == 10
+    assert data["pages"] == 2
+
+    # Retrieve second page
+    response = client.get(
+        "/users/me/tasks?page=2&limit=10",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["items"]) == 2
+    assert data["items"][0]["title"] == "Task 11"
+    assert data["items"][1]["title"] == "Task 12"
+    assert data["page"] == 2
+
+
+def test_filter_tasks_by_completed(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "Completed task", "completed": True},
+    )
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "Pending task", "completed": False},
+    )
+
+    response = client.get(
+        "/users/me/tasks?completed=true",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total"] == 1
+    assert data["items"][0]["title"] == "Completed task"
+    assert data["items"][0]["completed"] is True
+
+def test_filter_tasks_by_priority(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "High priority task", "priority": "high"},
+    )
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "Low priority task", "priority": "low"},
+    )
+
+    response = client.get(
+        "/users/me/tasks?priority=high",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total"] == 1
+    assert data["items"][0]["title"] == "High priority task"
+
+def test_search_tasks_by_title(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "Learn FastAPI"},
+    )
+
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={"title": "Learn PostgreSQL"},
+    )
+
+    response = client.get(
+        "/users/me/tasks?search=fastapi",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total"] == 1
+    assert data["items"][0]["title"] == "Learn FastAPI"
+
+def test_combine_task_filters_with_pagination(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Create 5 matching tasks
+    for i in range(5):
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={
+                "title": f"API task {i}",
+                "completed": False,
+                "priority": "high",
+            },
+        )
+
+    # Create a task that should not match
+    client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Completed API task",
+            "completed": True,
+            "priority": "high",
+        },
+    )
+
+    response = client.get(
+        "/users/me/tasks"
+        "?completed=false&priority=high&search=API&page=1&limit=2",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["items"]) == 2
+    assert data["total"] == 5
+    assert data["page"] == 1
+    assert data["limit"] == 2
+    assert data["pages"] == 3
+
+def test_filter_tasks_rejects_invalid_priority(user):
+    token = get_token(user["email"])
+
+    response = client.get(
+        "/users/me/tasks?priority=urgent",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+
+
+
+
+def test_get_tasks_beyond_last_page(user):
+    token = get_token(user["email"])
+
+    response = client.get(
+        "/users/me/tasks?page=5&limit=10",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["items"] == []
+    assert data["total"] == 0
+    assert data["pages"] == 0
+
+
+def test_get_tasks_rejects_invalid_page(user):
+    token = get_token(user["email"])
+
+    response = client.get(
+        "/users/me/tasks?page=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_get_tasks_rejects_invalid_limit(user):
+    token = get_token(user["email"])
+
+    response = client.get(
+        "/users/me/tasks?limit=101",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
 
 def test_get_single_task(user):
     token = get_token(user["email"])
@@ -742,3 +990,125 @@ def test_user_cannot_access_another_users_task(user):
         db.commit()
 
     db.close()
+
+
+def test_sort_tasks_by_title(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for title in ["Zebra", "Apple", "Mango"]:
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={"title": title},
+        )
+
+    response = client.get(
+        "/users/me/tasks?sort_by=title&order=asc",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    titles = [task["title"] for task in response.json()["items"]]
+    assert titles == ["Apple", "Mango", "Zebra"]
+
+
+def test_sort_tasks_by_title_descending(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for title in ["Apple", "Zebra", "Mango"]:
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={"title": title},
+        )
+
+    response = client.get(
+        "/users/me/tasks?sort_by=title&order=desc",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    titles = [task["title"] for task in response.json()["items"]]
+    assert titles == ["Zebra", "Mango", "Apple"]
+
+
+def test_sort_tasks_by_priority(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for title, priority in [
+        ("Low task", "low"),
+        ("High task", "high"),
+        ("Medium task", "medium"),
+    ]:
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={"title": title, "priority": priority},
+        )
+
+    response = client.get(
+        "/users/me/tasks?sort_by=priority&order=asc",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    priorities = [
+        task["priority"] for task in response.json()["items"]
+    ]
+
+    assert priorities == ["high", "medium", "low"]
+
+
+def test_sort_tasks_with_pagination(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for title in ["Delta", "Alpha", "Charlie", "Bravo"]:
+        client.post(
+            "/users/me/tasks",
+            headers=headers,
+            json={"title": title},
+        )
+
+    response = client.get(
+        "/users/me/tasks?sort_by=title&order=asc&page=1&limit=2",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    assert [task["title"] for task in data["items"]] == [
+        "Alpha", "Bravo"
+    ]
+    assert data["total"] == 4
+    assert data["page"] == 1
+    assert data["limit"] == 2
+    assert data["pages"] == 2
+
+
+def test_sort_tasks_rejects_invalid_sort_field(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.get(
+        "/users/me/tasks?sort_by=password",
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+def test_sort_tasks_rejects_invalid_order(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.get(
+        "/users/me/tasks?order=random",
+        headers=headers,
+    )
+
+    assert response.status_code == 422
