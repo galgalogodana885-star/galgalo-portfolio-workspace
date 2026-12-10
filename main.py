@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import (
     Depends,
     FastAPI,
@@ -11,11 +13,8 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-from typing import Literal
 
 from auth import create_access_token, decode_access_token
 from database import get_db

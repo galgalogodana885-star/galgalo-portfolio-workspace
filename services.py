@@ -1,8 +1,6 @@
+from sqlalchemy import case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-from sqlalchemy import case
-
 
 from models import Task as TaskModel
 from models import User as UserModel
