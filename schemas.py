@@ -1,3 +1,4 @@
+
 from datetime import date, datetime
 from typing import Literal
 
@@ -19,6 +20,7 @@ WorkspaceSection = Literal[
 
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
     completed: bool = False
     due_date: date | None = None
     priority: TaskPriority = "medium"
@@ -36,6 +38,7 @@ class TaskCreate(BaseModel):
 
 class TaskUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
     completed: bool
     due_date: date | None = None
     priority: TaskPriority = "medium"
@@ -53,9 +56,10 @@ class TaskUpdate(BaseModel):
 
 class TaskPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
     completed: bool | None = None
     due_date: date | None = None
-    priority: TaskPriority = "medium"
+    priority: TaskPriority | None = None
 
     @field_validator("title")
     @classmethod
@@ -74,11 +78,13 @@ class TaskPatch(BaseModel):
 class TaskResponse(BaseModel):
     id: int
     title: str
+    description: str | None = None
     completed: bool
     due_date: date | None
     priority: TaskPriority
 
     model_config = ConfigDict(from_attributes=True)
+
 
 class TaskPaginationResponse(BaseModel):
     items: list[TaskResponse]
@@ -115,9 +121,7 @@ class WorkspaceEntryResponse(BaseModel):
 
 class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-
     email: EmailStr
-
     password: str = Field(min_length=8, max_length=128)
 
     @field_validator("name")

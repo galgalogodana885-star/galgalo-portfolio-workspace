@@ -915,6 +915,157 @@ def test_patch_empty_body(user):
     assert response.status_code == 400
 
 
+
+
+# --------------------------------------------------
+# TASK DESCRIPTION TESTS
+# --------------------------------------------------
+
+
+def test_create_task_with_description(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Learn FastAPI",
+            "description": "Build a REST API with authentication",
+        },
+    )
+
+    assert response.status_code == 201
+    assert (
+        response.json()["description"]
+        == "Build a REST API with authentication"
+    )
+
+    task_id = response.json()["id"]
+
+    get_response = client.get(
+        f"/users/me/tasks/{task_id}",
+        headers=headers,
+    )
+
+    assert get_response.status_code == 200
+    assert (
+        get_response.json()["description"]
+        == "Build a REST API with authentication"
+    )
+
+
+
+def test_update_task_description(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Learn Python",
+            "description": "Old description",
+        },
+    )
+
+    assert create_response.status_code == 201
+    task_id = create_response.json()["id"]
+
+    response = client.put(
+        f"/users/me/tasks/{task_id}",
+        headers=headers,
+        json={
+            "title": "Learn Python",
+            "description": "Updated description",
+            "completed": False,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Learn Python"
+    assert response.json()["description"] == "Updated description"
+    assert response.json()["completed"] is False
+
+
+
+def test_patch_task_description(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Learn SQL",
+            "description": "Original description",
+        },
+    )
+
+    task_id = create_response.json()["id"]
+
+    response = client.patch(
+        f"/users/me/tasks/{task_id}",
+        headers=headers,
+        json={"description": "New description"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["description"] == "New description"
+
+
+def test_patch_task_preserves_omitted_description(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Learn PostgreSQL",
+            "description": "Keep this description",
+        },
+    )
+
+    task_id = create_response.json()["id"]
+
+    response = client.patch(
+        f"/users/me/tasks/{task_id}",
+        headers=headers,
+        json={"completed": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["completed"] is True
+    assert response.json()["description"] == "Keep this description"
+
+
+def test_patch_task_can_clear_description(user):
+    token = get_token(user["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/users/me/tasks",
+        headers=headers,
+        json={
+            "title": "Learn Docker",
+            "description": "Description to clear",
+        },
+    )
+
+    task_id = create_response.json()["id"]
+
+    response = client.patch(
+        f"/users/me/tasks/{task_id}",
+        headers=headers,
+        json={"description": None},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["description"] is None
+
+
+
 # --------------------------------------------------
 # TASK DELETE TEST
 # --------------------------------------------------

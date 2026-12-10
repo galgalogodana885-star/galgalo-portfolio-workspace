@@ -1,3 +1,4 @@
+
 from sqlalchemy import case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,6 +18,7 @@ def create_task(db: Session, task: TaskCreate, user_id: int):
 
     new_task = TaskModel(
         title=task.title,
+        description=task.description,
         completed=task.completed,
         due_date=task.due_date,
         priority=task.priority,
@@ -32,7 +34,6 @@ def create_task(db: Session, task: TaskCreate, user_id: int):
         raise
 
     db.refresh(new_task)
-
     return new_task
 
 
@@ -45,7 +46,9 @@ def create_user(db: Session, user: UserCreate):
     hashed_password = hash_password(user.password)
 
     new_user = UserModel(
-        name=user.name, email=user.email, password_hash=hashed_password
+        name=user.name,
+        email=user.email,
+        password_hash=hashed_password,
     )
 
     db.add(new_user)
@@ -57,7 +60,6 @@ def create_user(db: Session, user: UserCreate):
         raise
 
     db.refresh(new_user)
-
     return new_user
 
 
@@ -82,7 +84,6 @@ def get_user_tasks(
 
     query = db.query(TaskModel).filter(TaskModel.user_id == user_id)
 
-    # Filtering
     if completed is not None:
         query = query.filter(TaskModel.completed == completed)
 
@@ -94,7 +95,6 @@ def get_user_tasks(
 
     total = query.count()
 
-    # Sorting
     sort_columns = {
         "id": TaskModel.id,
         "title": TaskModel.title,
@@ -102,13 +102,12 @@ def get_user_tasks(
     }
 
     if sort_by == "priority":
-        priority_order = case(
+        sort_column = case(
             (TaskModel.priority == "high", 1),
             (TaskModel.priority == "medium", 2),
             (TaskModel.priority == "low", 3),
             else_=4,
         )
-        sort_column = priority_order
     else:
         sort_column = sort_columns[sort_by]
 
@@ -126,8 +125,7 @@ def get_user_tasks(
         )
 
     items = (
-        query
-        .order_by(sort_column, TaskModel.id.asc())
+        query.order_by(sort_column, TaskModel.id.asc())
         .offset((page - 1) * limit)
         .limit(limit)
         .all()
@@ -145,7 +143,7 @@ def get_user_tasks(
 
 
 def get_user_task(db: Session, user_id: int, task_id: int):
-    task = (
+    return (
         db.query(TaskModel)
         .filter(
             TaskModel.id == task_id,
@@ -154,7 +152,6 @@ def get_user_task(db: Session, user_id: int, task_id: int):
         .first()
     )
 
-    return task
 
 def update_user_task(db: Session, user_id: int, task_id: int, task: TaskUpdate):
     existing_task = (
@@ -167,6 +164,7 @@ def update_user_task(db: Session, user_id: int, task_id: int, task: TaskUpdate):
         return None
 
     update_data = task.model_dump(exclude_unset=True)
+
     for field, value in update_data.items():
         setattr(existing_task, field, value)
 
@@ -177,7 +175,6 @@ def update_user_task(db: Session, user_id: int, task_id: int, task: TaskUpdate):
         raise
 
     db.refresh(existing_task)
-
     return existing_task
 
 
@@ -209,7 +206,6 @@ def patch_user_task(db: Session, user_id: int, task_id: int, task: TaskPatch):
         raise
 
     db.refresh(existing_task)
-
     return existing_task
 
 
@@ -254,6 +250,7 @@ def create_workspace_entry(db: Session, entry: WorkspaceEntryCreate, user_id: in
         content=entry.content,
         fields=entry.fields,
     )
+
     db.add(new_entry)
     db.commit()
     db.refresh(new_entry)
@@ -262,8 +259,10 @@ def create_workspace_entry(db: Session, entry: WorkspaceEntryCreate, user_id: in
 
 def get_user_workspace_entries(db: Session, user_id: int, section: str | None = None):
     query = db.query(WorkspaceEntry).filter(WorkspaceEntry.user_id == user_id)
+
     if section is not None:
         query = query.filter(WorkspaceEntry.section == section)
+
     return query.order_by(WorkspaceEntry.created_at.desc()).all()
 
 
@@ -282,6 +281,7 @@ def update_user_workspace_entry(
     existing_entry.title = entry.title
     existing_entry.content = entry.content
     existing_entry.fields = entry.fields
+
     db.commit()
     db.refresh(existing_entry)
     return existing_entry
