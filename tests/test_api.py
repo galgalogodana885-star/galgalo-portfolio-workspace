@@ -14,10 +14,12 @@ from models import Base, Task, User, WorkspaceEntry
 # Test database configuration
 database_url = make_url(settings.database_url)
 
-# Safety check: make sure the original database is taskdb
-if database_url.database != "taskdb":
+# Safety check: allow only the development or test database
+allowed_databases = {"taskdb", "taskdb_test"}
+
+if database_url.database not in allowed_databases:
     raise RuntimeError(
-        f"Expected development database 'taskdb', "
+        f"Expected database to be one of {allowed_databases}, "
         f"but got {database_url.database!r}"
     )
 
